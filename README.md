@@ -69,8 +69,10 @@ pip install -r requirements.txt
 
 ## 팀원 A 체크리스트
 
-- [ ] Python 3.10 이상 (개발 환경: Python 3.13, Windows 11)
-- [ ] `pip install -r requirements.txt` 실행 (torch 포함이라 처음엔 수 분 걸림)
+- [ ] Python 3.11 이상 (개발 환경: Python 3.13, Windows 11). 다른 프로젝트와 버전이 섞이지 않게 가상환경을 추천합니다:
+  `python -m venv .venv` → Windows: `.venv\Scripts\activate` / Mac: `source .venv/bin/activate`
+- [ ] `pip install -r requirements.txt` 실행 (torch 포함이라 처음엔 수 분 걸림). **pandas 3 이상, numpy 2 이상이어야 공유 인덱스가 열립니다.**
+- [ ] 첫 실행 때 인터넷 연결 (모델 약 1GB 다운로드)
 - [ ] 공유 데이터 zip을 프로젝트 폴더에 풀었다. **또는** [데이터 직접 만들기](#데이터-직접-만들기)를 따라 했다.
 - [ ] `python viewer.py`로 세 탭이 모두 동작하는 것을 확인했다
 - [ ] [백엔드에서 사용하기](#백엔드에서-사용하기)의 함수와 결과 필드를 확인했다

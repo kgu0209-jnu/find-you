@@ -1,5 +1,8 @@
+# 테스트한 환경: Python 3.13 / Windows 11. pandas 3 때문에 Python 3.11 이상 필요.
+# 공유 인덱스(models/*/meta.pkl)는 pandas 3 + numpy 2 로 저장되어 있어서, 그보다 낮은 버전에서는 열리지 않는다.
 requests>=2.31
-pandas>=2.1
+pandas>=3.0
+numpy>=2.0
 python-dotenv>=1.0
 opencv-python-headless>=4.9
 Pillow>=10.0
