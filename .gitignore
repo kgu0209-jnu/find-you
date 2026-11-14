@@ -10,3 +10,6 @@ __pycache__/
 *.pyc
 .claude/
 .gradio/
+
+# 팀 공유용 데이터 압축 파일 (구글 드라이브로 공유)
+*.zip

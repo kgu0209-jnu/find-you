@@ -182,7 +182,7 @@ def _process_one(url: str, image_dir: Path, fetch: Callable[[str], bytes], use_c
             buf.tofile(str(path))  # cv2.imwrite 는 Windows 한글 경로에서 실패하므로 tofile 사용
 
     status = inspect_image(img)
-    return {"status": status, "path": str(path) if status == "ok" else None, "hash": f"{dhash(img):016x}"}
+    return {"status": status, "path": path.as_posix() if status == "ok" else None, "hash": f"{dhash(img):016x}"}
 
 
 def _load_thumb(path: str, size: int = 128) -> Optional[np.ndarray]:
