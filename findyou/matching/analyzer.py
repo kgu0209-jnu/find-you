@@ -45,8 +45,11 @@ ITEM_TYPES: list[tuple[str, str, list[str]]] = [
     ("화장품", "기타물품", ["a cosmetic product", "a tube of facial cleanser"]),
     ("인형", "기타물품", ["a stuffed toy", "a doll", "a keychain toy"]),
     ("모자", "의류", ["a hat", "a baseball cap", "a beanie"]),
-    ("옷", "의류", ["a jacket", "a coat", "a padded jacket", "a sweater", "a hoodie", "a shirt", "clothes"]),
+    ("옷", "의류", ["a jacket", "a coat", "a padded jacket", "a sweater", "a hoodie", "a shirt", "pants", "a skirt", "clothes"]),
     ("장갑", "의류", ["gloves"]),
+    ("신발", "의류", ["a pair of shoes", "sneakers", "boots", "slippers", "sandals"]),
+    ("귀금속", "귀금속", ["a necklace", "a ring", "earrings", "a bracelet", "jewelry"]),
+    ("필통", "기타물품", ["a pencil case"]),
     ("무선이어폰", "전자기기", ["wireless earbuds", "an airpods case", "an earbud charging case", "a single wireless earbud"]),
     ("보조배터리", "전자기기", ["a portable power bank", "a battery pack"]),
     ("스마트워치", "전자기기", ["a smartwatch"]),
@@ -247,13 +250,16 @@ class PhotoAnalyzer:
         """exclude: 인덱스 안의 사진을 질의로 쓸 때 그 사진의 위치. 이웃 투표에서 자기 라벨을 빼서
         정답을 미리 보는 일을 막는다 (뷰어에서 목록 사진을 클릭할 때 사용)."""
         img = load_image(image)
-        vec = self.index.encode_image(img)
+        return self.analyze_vector(self.index.encode_image(img), img=img, exclude=exclude)
 
+    def analyze_vector(self, vec: np.ndarray, img: Optional[np.ndarray] = None,
+                       exclude: Optional[int] = None) -> dict:
+        """이미 계산된 CLIP 벡터로 분석 (인덱스 사진을 한꺼번에 분석할 때 다시 임베딩하지 않도록)."""
         pairs = self._neighbors(vec, exclude)
         type_p = self.zeroshot_type_probs(vec)
         w = self.category_zs_weight
         cat_p = w * (type_p @ self._type_to_cat) + (1 - w) * self.knn_category_probs(vec, pairs=pairs)
-        cv_p = self.opencv_color_probs(img) if self.color_weights.get("opencv") else None
+        cv_p = self.opencv_color_probs(img) if (img is not None and self.color_weights.get("opencv")) else None
         color_p = self.combine_color(self.zeroshot_color_probs(vec), self.knn_color_probs(vec, pairs=pairs), cv_p)
 
         item_type = _top(self.type_names, type_p)
@@ -267,6 +273,7 @@ class PhotoAnalyzer:
             # 재정렬에 쓰는 전체 확률
             "category_probs": dict(zip(self.categories, cat_p.round(4).tolist())),
             "color_probs": dict(zip(self.color_names, color_p.round(4).tolist())),
+            "_pairs": pairs,  # 이웃 (describer 가 재사용)
         }
 
     def search(self, image: ImageInput, top_k: int = 8, *, rerank: bool = True,

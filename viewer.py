@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from findyou.matching.analyzer import PhotoAnalyzer
+from findyou.matching.describer import PhotoDescriber
 from findyou.matching.image_index import ImageIndex
 from findyou.matching.synonyms import SYNONYM_GROUPS, detect_colors, find_concepts
 from findyou.matching.text_index import W_COLOR, TextIndex
@@ -33,6 +34,7 @@ print("모델 불러오는 중... (처음 실행은 20~30초)")
 img_idx._model()               # CLIP 모델을 미리 로드해서 첫 클릭이 오래 걸리지 않게 함
 txt_idx.encode_query("준비")   # 텍스트 모델도 미리 로드
 analyzer = PhotoAnalyzer(img_idx)
+describer = PhotoDescriber(analyzer)
 META = img_idx.store.meta  # 이미지 인덱스에 들어간 습득물 (사진 있는 것만)
 POS_BY_ID = {item_id: i for i, item_id in enumerate(META["item_id"])}
 PATH_BY_ID = dict(zip(META["item_id"], META["image_path"]))
@@ -55,7 +57,10 @@ def analysis_markdown(an: dict, truth: dict | None = None) -> str:
         cells = [f"**{n}** {p:.0%} `{_bar(p)}`" if j == 0 else f"{n} {p:.0%}" for j, (n, p) in enumerate(an[key])]
         rows.append(f"| {label} | " + " | ".join(cells) + " |")
     v = an["vector"]
-    md = "### 🔎 사진 분석 결과\n" + "\n".join(rows)
+    desc = describer.describe_vector(v, an)
+    md = "### 🔎 사진 분석 결과\n"
+    md += f"> 📝 **{desc['description']}**  \n> (판단 확신도: {desc['confidence']})\n\n"
+    md += "\n".join(rows)
     md += f"\n\n**자동 생성 검색 문장:** `{an['query_text']}`  \n"
     md += f"**이미지 벡터:** {v.shape[0]}차원 `[{', '.join(f'{x:.3f}' for x in v[:6])}, …]`"
     if truth:
@@ -185,4 +190,9 @@ with gr.Blocks(title="Find you 매칭 뷰어") as demo:
 
 
 if __name__ == "__main__":
-    demo.launch(server_name="127.0.0.1", server_port=7860, allowed_paths=["data/images"])
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=7860, help="이미 7860 을 쓰는 뷰어가 있으면 다른 번호로")
+    port = ap.parse_args().port
+    demo.launch(server_name="127.0.0.1", server_port=port, allowed_paths=["data/images"])
