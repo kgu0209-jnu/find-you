@@ -15,7 +15,7 @@ from findyou.data.normalize import UNKNOWN, normalize_color, normalize_region
 # 검색 결과로 돌려줄 컬럼 (팀원 A 백엔드가 그대로 JSON 응답에 쓸 수 있는 형태)
 RESULT_COLUMNS = [
     "item_id", "source", "record_type", "date", "category_main", "category_sub",
-    "item_name", "color", "region", "place", "title", "image_url", "has_image",
+    "item_name", "color", "region", "place", "building", "title", "image_url", "has_image",
 ]
 
 
@@ -31,6 +31,52 @@ class FaissStore:
         self.index = index
         self.meta = meta.reset_index(drop=True)
         self.config = config
+        # 검색 대상 여부. 반환 완료된 습득물은 False 로 바꿔 검색에서 뺀다 (벡터는 남겨 두고 compact() 때 정리)
+        if "active" not in self.meta.columns:
+            self.meta["active"] = True
+
+    # -- 추가 / 제외 -----------------------------------------------------------
+    def add(self, vectors: np.ndarray, rows: pd.DataFrame) -> None:
+        """새 습득물을 인덱스 끝에 추가. 같은 item_id 가 이미 있으면 기존 것은 비활성화(최신 정보로 교체)."""
+        vectors = np.ascontiguousarray(np.atleast_2d(vectors), dtype="float32")
+        assert len(vectors) == len(rows)
+        if len(rows) == 0:
+            return
+        self.set_active(rows["item_id"].tolist(), False)
+        faiss.normalize_L2(vectors)
+        self.index.add(vectors)
+        rows = rows.copy()
+        rows["active"] = True
+        self.meta = pd.concat([self.meta, rows.reindex(columns=self.meta.columns.union(rows.columns, sort=False))],
+                              ignore_index=True)
+        self.config["count"] = int(self.index.ntotal)
+
+    def set_active(self, item_ids, active: bool) -> int:
+        """item_id 들의 검색 대상 여부를 바꾼다. 바뀐 행 수 반환."""
+        m = self.meta["item_id"].isin(list(item_ids)) & self.meta["active"].ne(active)
+        self.meta.loc[m, "active"] = active
+        return int(m.sum())
+
+    def compact(self) -> int:
+        """비활성 행을 실제로 지우고 인덱스를 다시 만든다. 지운 행 수 반환."""
+        keep = np.flatnonzero(self.meta["active"].to_numpy(bool))
+        removed = len(self.meta) - len(keep)
+        if removed:
+            vecs = self.index.reconstruct_n(0, self.index.ntotal)[keep]
+            index = faiss.IndexFlatIP(vecs.shape[1])
+            index.add(np.ascontiguousarray(vecs))
+            self.index = index
+            self.meta = self.meta.iloc[keep].reset_index(drop=True)
+            self.config["count"] = int(index.ntotal)
+        return removed
+
+    def _restrict(self, allowed: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        """allowed(필터 통과 위치) 와 '활성' 위치의 교집합. 둘 다 전체면 None (제한 없음)."""
+        active = self.meta["active"].to_numpy(bool)
+        if allowed is None:
+            return None if active.all() else np.flatnonzero(active)
+        allowed = np.asarray(allowed, dtype="int64")
+        return allowed[active[allowed]]
 
     @classmethod
     def from_vectors(cls, vectors: np.ndarray, meta: pd.DataFrame, config: dict) -> "FaissStore":
@@ -64,6 +110,7 @@ class FaissStore:
         q = np.ascontiguousarray(query_vec, dtype="float32").reshape(1, -1)
         faiss.normalize_L2(q)
         params = None
+        allowed = self._restrict(allowed)
         if allowed is not None:
             if len(allowed) == 0:
                 return np.array([]), np.array([], dtype="int64")
@@ -79,12 +126,12 @@ class FaissStore:
         faiss.normalize_L2(q)
 
         params = None
-        if filters:
-            allowed = np.flatnonzero(filter_mask(self.meta, **filters)).astype("int64")
+        allowed = self._restrict(np.flatnonzero(filter_mask(self.meta, **filters)) if filters else None)
+        if allowed is not None:
             if len(allowed) == 0:
                 return []
             if len(allowed) < len(self.meta):
-                # 필터를 통과한 행 안에서만 정확히 top_k 를 찾는다 (검색 후 거르는 방식보다 결과 수가 안정적)
+                # 필터를 통과한(그리고 반환되지 않은) 행 안에서만 정확히 top_k 를 찾는다
                 params = faiss.SearchParameters(sel=faiss.IDSelectorBatch(allowed))
             top_k = min(top_k, len(allowed))
         top_k = min(top_k, self.index.ntotal)

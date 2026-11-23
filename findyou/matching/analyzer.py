@@ -187,6 +187,11 @@ class PhotoAnalyzer:
         self._color_sel = np.array([_COLOR_NAMES.index(c) for c in self.color_names])
         self.color_vecs = np.stack([self._text_vec([tpl.format(COLOR_SPECS[c][0]) for tpl in COLOR_TEMPLATES])
                                     for c in self.color_names])
+        self.refresh_labels()
+
+    def refresh_labels(self) -> None:
+        """이웃 투표용 라벨 표를 메타데이터에서 다시 만든다 (습득물 추가·정리 후 호출)."""
+        meta = self.index.store.meta
         self._meta_cat_idx = meta["category_main"].map({c: i for i, c in enumerate(self.categories)}).to_numpy(float)
         self._meta_color_idx = meta["color"].map({c: i for i, c in enumerate(self.color_names)}).to_numpy(float)
 

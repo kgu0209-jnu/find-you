@@ -332,11 +332,59 @@ def validate_images(
 # ---------------------------------------------------------------------------
 # 전체 파이프라인
 # ---------------------------------------------------------------------------
-def clean_dataset(df: pd.DataFrame, *, download: bool = True, **kwargs) -> pd.DataFrame:
+MASKED_IMAGE_DIR = Path("data/images_masked")
+
+
+def mask_photos(df: pd.DataFrame, *, out_dir: str | Path = MASKED_IMAGE_DIR, use_cache: bool = True) -> pd.DataFrame:
+    """유효한 사진마다 OCR 로 학번·연락처·카드번호 등 글자 영역을 찾아 블러 처리한 사본을 만든다.
+
+    - 결과는 out_dir 에 같은 파일명으로 저장하고 image_path 를 그 사본으로 바꾼다 (원본은 그대로 둠)
+    - image_masked_regions: 가린 글자 영역 수
+    - 신분증·카드·증명서류 물품은 글자 영역을 전부 가린다 (pii.needs_full_text_mask)
+    """
+    from findyou.data.pii import mask_image, needs_full_text_mask
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    df = df.copy()
+    if "image_masked_regions" not in df.columns:
+        df["image_masked_regions"] = pd.NA
+    rows = df.index[df["image_status"].eq("ok") & df["image_path"].notna()]
+    logger.info("사진 개인정보 가리기 대상: %d장", len(rows))
+    done = 0
+    for k, idx in enumerate(rows, 1):
+        src = Path(str(df.at[idx, "image_path"]))
+        dst = out_dir / src.name
+        if use_cache and dst.exists() and not pd.isna(df.at[idx, "image_masked_regions"]):
+            df.at[idx, "image_path"] = dst.as_posix()
+            continue
+        img = cv2.imdecode(np.fromfile(str(src), np.uint8), cv2.IMREAD_COLOR) if src.exists() else None
+        if img is None:
+            continue
+        full = needs_full_text_mask(df.at[idx, "category_main"], df.at[idx, "item_name"])
+        try:
+            masked, n = mask_image(img, mask_all_text=full)
+        except Exception as e:  # OCR 오류 한 장 때문에 전체가 멈추지 않도록
+            logger.warning("OCR 실패 %s: %s", src.name, e)
+            masked, n = img, 0
+        cv2.imencode(".jpg", masked, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tofile(str(dst))
+        df.at[idx, "image_path"] = dst.as_posix()
+        df.at[idx, "image_masked_regions"] = n
+        done += 1
+        if k % 200 == 0:
+            logger.info("  %d/%d", k, len(rows))
+    n_any = int(pd.to_numeric(df["image_masked_regions"], errors="coerce").fillna(0).gt(0).sum())
+    logger.info("사진 가리기 완료: 새로 처리 %d장, 글자를 가린 사진 %d장", done, n_any)
+    return df
+
+
+def clean_dataset(df: pd.DataFrame, *, download: bool = True, mask: bool = True, **kwargs) -> pd.DataFrame:
     df = dedup_records(df)
     df = flag_image_urls(df)
     if download:
         df = validate_images(df, **kwargs)
+        if mask:
+            df = mask_photos(df)
     else:
         # 검증 없이 URL 만 믿는 경우: pending 을 ok 로 간주
         df.loc[df["image_status"] == "pending", "image_status"] = "ok"
@@ -356,11 +404,13 @@ def main(argv: Optional[list[str]] = None) -> None:
     p.add_argument("--image-dir", default=str(IMAGE_DIR))
     p.add_argument("--no-download", action="store_true", help="URL 패턴으로만 판별")
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--no-mask", action="store_true", help="사진 개인정보 가리기(OCR) 생략")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     df = load_unified(args.inp)
-    df = clean_dataset(df, download=not args.no_download, image_dir=args.image_dir, max_workers=args.workers)
+    df = clean_dataset(df, download=not args.no_download, mask=not args.no_mask,
+                       image_dir=args.image_dir, max_workers=args.workers)
     out = save_unified(df, args.out)
     print(f"\n{len(df)}건 → {out}\n")
     print(image_report(df).to_string())

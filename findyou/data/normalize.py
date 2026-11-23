@@ -48,8 +48,8 @@ UNKNOWN = "미상"
 UNIFIED_COLUMNS = [
     "item_id", "source", "record_type", "date",
     "category_main", "category_sub", "item_name",
-    "color", "color_raw", "region", "place",
-    "title", "keywords", "image_url", "has_image", "text",
+    "color", "color_raw", "region", "place", "building", "place_org",
+    "title", "keywords", "image_url", "has_image", "pii_masked", "text",
 ]
 
 # ---------------------------------------------------------------------------
@@ -313,7 +313,8 @@ def normalize_bag_csv(df: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # 통합
 # ---------------------------------------------------------------------------
-def unify(frames: Iterable[pd.DataFrame], *, drop_empty: bool = True) -> pd.DataFrame:
+def unify(frames: Iterable[pd.DataFrame], *, drop_empty: bool = True,
+          mask_corpus: Optional[Iterable[str]] = None) -> pd.DataFrame:
     """정규화된 DataFrame 들을 합치고 결측치 처리 + text 생성까지 마친 최종 데이터셋 반환."""
     frames = [f for f in frames if f is not None and not f.empty]
     if not frames:
@@ -325,6 +326,24 @@ def unify(frames: Iterable[pd.DataFrame], *, drop_empty: bool = True) -> pd.Data
         df[col] = df[col].fillna(UNKNOWN).replace("", UNKNOWN)
     df["has_image"] = df["has_image"].fillna(False).astype(bool)
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
+
+    # 건물(보관장소) 통일: '서울역(한국철도공사)' → building='서울역', place_org='한국철도공사'
+    place = df["place"].astype("string")
+    df["building"] = _clean_str(place.str.replace(r"\s*\([^)]*\)\s*", " ", regex=True))
+    df["place_org"] = _clean_str(place.str.extract(r"\(([^)]*)\)", expand=False))
+
+    # 개인정보 가리기 (물품명·제목·키워드 속 이름, 연락처, 학번, 카드번호 등)
+    from findyou.data.pii import TextMasker
+
+    # mask_corpus: 새 습득물 몇 건만 등록할 때 기존 전체 물품명을 넘겨 '흔한 단어' 판단을 정확하게 한다
+    corpus = list(df["item_name"].dropna().astype(str)) + list(mask_corpus or [])
+    masker = TextMasker(corpus)
+    before = df[["item_name", "title", "keywords"]].astype("string").fillna("")
+    for col in ["item_name", "title", "keywords"]:
+        df[col] = df[col].map(lambda v: masker.mask(v) if isinstance(v, str) else v)
+    df["pii_masked"] = (df[["item_name", "title", "keywords"]].astype("string").fillna("") != before).any(axis=1)
+    if df["pii_masked"].any():
+        logger.info("개인정보 가림: %d건", int(df["pii_masked"].sum()))
 
     df["text"] = build_text(df)
 
@@ -386,6 +405,8 @@ def load_unified(path: str | Path) -> pd.DataFrame:
                      dtype={"item_id": str, "image_hash": str, "image_dup_of": str})
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df["has_image"] = df["has_image"].astype(str).str.lower().eq("true")
+    if "pii_masked" in df.columns:
+        df["pii_masked"] = df["pii_masked"].astype(str).str.lower().eq("true")
     return df
 
 
