@@ -76,9 +76,10 @@ pip install -r requirements.txt
 
 | 공유 데이터 | 내용 |
 |---|---|
-| 기간 | 포털기관 습득물 2026-11-01 ~ 11-07 (10,677건, 사진 3,413장) |
-| 포함 | `data/raw` 원본, `data/processed` 정규화·클리닝 결과, `data/images` 사진(긴 변 512px), `models` 텍스트·이미지 인덱스 |
-| 미포함 | 인증키(`.env`), 경찰관서 습득물 |
+| 파일 | `find-you-data_20261123.zip` (655MB) |
+| 기간 | 포털기관 + 경찰관서 습득물 2026-11-01 ~ 11-07 (23,255건, 사진 6,448장) |
+| 포함 | `data/raw` 원본, `data/processed` 정규화·클리닝 결과, `data/images_masked` **개인정보 가린 사진**(긴 변 512px), `data/export` (`items.json`, `images/`, `eval_cases.json`, `SOURCES.md`), `models` 텍스트·이미지 인덱스 + `thresholds.json` |
+| 미포함 | 인증키(`.env`), 개인정보를 가리기 전 원본 사진(`data/images`) |
 
 > 첫 실행은 모델 다운로드(약 1GB) 때문에 수 분이 걸립니다.
 
