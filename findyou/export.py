@@ -5,8 +5,8 @@
     python -m findyou.export --validate-only     # 검증만
 
 생성물 (data/export/)
-    items.json        습득물 목록 (게시글 ID, 출처, 종류·건물·날짜·색상, 사진 경로, 개인정보 가림 여부)
-    images/items/     습득물 사진 (개인정보 가린 사본)
+    items.json        습득물 목록 (게시글 ID, 출처, 종류·건물·날짜·색상, 사진 경로)
+    images/items/     습득물 사진 (검증을 통과한 사진, 긴 변 512px)
     images/queries/   평가용 '분실자 사진' (같은 물건을 다른 각도·밝기로 다시 찍은 것처럼 변형)
     eval_cases.json   평가 사례 - 분실 신고(질의)와 습득물(정답)이 같은 물건인지 표시
     SOURCES.md        데이터 출처
@@ -200,7 +200,6 @@ def _item_record(r: pd.Series, image_rel: Optional[str]) -> dict:
         "image_url": None if pd.isna(r["image_url"]) else r["image_url"],
         "image_status": r.get("image_status"),
         "image_dup_of": None if pd.isna(r.get("image_dup_of")) else r["image_dup_of"],
-        "pii_masked": bool(r.get("pii_masked", False)) or bool(pd.to_numeric(r.get("image_masked_regions"), errors="coerce") > 0),
     }
 
 
@@ -297,7 +296,6 @@ def build_export(data_path: str | Path = "data/processed/cleaned.csv", out_dir: 
         "sources": {k: v for k, v in SOURCES.items() if k in set(df["source"])},
         "date_range": [str(df["date"].min().date()), str(df["date"].max().date())],
         "count": len(items), "with_image": int(sum(1 for it in items if it["image"])),
-        "privacy": "물품명 속 이름·연락처·학번·카드번호를 가렸고, 사진은 OCR 로 찾은 숫자·연락처 글자(신분증·카드류는 글자 전부)를 블러 처리함",
     }
     (out / "items.json").write_text(json.dumps({**meta, "items": items}, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "eval_cases.json").write_text(json.dumps({
@@ -315,7 +313,7 @@ def write_sources_md(out: Path, meta: dict) -> None:
         lines += [f"## {s['name']} (`source={key}`)", f"- 제공: {s['provider']}", f"- 페이지: {s['url']}",
                   f"- 호출 주소: `{s['endpoint']}`", f"- 이용 조건: {s['license']}",
                   "- 게시글 ID: `items.json` 의 `id` = `{source}:{atcId}-{fdSn}` (관리ID-습득순번)", ""]
-    lines += ["## 가공 내용", f"- {meta['privacy']}",
+    lines += ["## 가공 내용",
               "- 사진: 기본 이미지(no_img)·빈 사진·너무 작은 사진·손상 파일 제외, 긴 변 512px 로 축소",
               "- 평가 사례(eval_cases.json)는 합성: 정답 습득물 사진을 변형하고 설명은 템플릿으로 생성"]
     (out / "SOURCES.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

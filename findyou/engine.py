@@ -141,10 +141,10 @@ class MatchingEngine:
         """새 습득물을 검색 대상에 추가한다.
 
         items: 공공데이터 API 원본 형식(atcId, fdPrdtNm, ... + source) 또는 통합 스키마(item_id, item_name, ...).
-        - 정규화 → 개인정보 가리기 → 텍스트 인덱스 추가
-        - 유효한 사진이 있으면 다운로드·검증·사진 가리기 → 이미지 인덱스 추가
+        - 정규화 → 텍스트 인덱스 추가
+        - 유효한 사진이 있으면 다운로드·검증 → 이미지 인덱스 추가
         """
-        from findyou.data.clean import flag_image_urls, mask_photos, validate_images
+        from findyou.data.clean import flag_image_urls, validate_images
         from findyou.data.normalize import normalize_api, unify
 
         df = items.copy() if isinstance(items, pd.DataFrame) else pd.DataFrame(list(items))
@@ -153,11 +153,10 @@ class MatchingEngine:
         if "item_id" not in df.columns:  # API 원본 형식
             if "source" not in df.columns:
                 df["source"] = "portal"
-            df = unify([normalize_api(df)], drop_empty=False,
-                       mask_corpus=self.text.store.meta["item_name"].dropna().astype(str))
+            df = unify([normalize_api(df)], drop_empty=False)
         df = flag_image_urls(df)
         if download_photos and self.analyzer is not None and df["image_status"].eq("pending").any():
-            df = mask_photos(validate_images(df))
+            df = validate_images(df)
         else:
             df.loc[df["image_status"] == "pending", "image_status"] = "unchecked"
             df["has_image"] = False
