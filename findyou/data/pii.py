@@ -162,3 +162,54 @@ def mask_image(img: np.ndarray, *, mask_all_text: bool = False, pad: int = 6) ->
 
 def needs_full_text_mask(category_main: Optional[str], item_name: Optional[str]) -> bool:
     return (category_main in SENSITIVE_CATEGORIES) or bool(SENSITIVE_WORDS.search(str(item_name or "")))
+
+
+# ---------------------------------------------------------------------------
+# 직접 확인용 명령
+#   python -m findyou.data.pii 사진.jpg [사진2.jpg ...] [--all-text] [--out 폴더]
+#   python -m findyou.data.pii --text "갈색반지갑(홍길동) 010-1234-5678"
+# 사진은 이 PC 안에서만 처리된다 (OCR 모델도 로컬). 결과: 폴더/masked_이름.jpg, 폴더/compare_이름.jpg(왼쪽 원본 | 오른쪽 결과)
+# ---------------------------------------------------------------------------
+def _cli(argv=None) -> None:
+    import argparse
+    from pathlib import Path
+
+    p = argparse.ArgumentParser(description="개인정보 가리기 직접 확인")
+    p.add_argument("images", nargs="*", help="확인할 사진 경로")
+    p.add_argument("--all-text", action="store_true", help="신분증·카드처럼 글자를 전부 가리기")
+    p.add_argument("--out", default="masking_check", help="결과 저장 폴더 (기본: masking_check)")
+    p.add_argument("--text", help="물품명 텍스트 가리기 확인")
+    args = p.parse_args(argv)
+
+    if args.text:
+        print(f"[텍스트] {args.text}\n      → {TextMasker().mask(args.text)}")
+    if not args.images:
+        return
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for path in args.images:
+        img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)  # 한글 경로 대응
+        if img is None:
+            print(f"[사진] {path}: 열 수 없음")
+            continue
+        ocr = get_ocr()(img)
+        print(f"\n[사진] {path}")
+        if ocr is None or ocr.txts is None or len(ocr.txts) == 0:
+            print("  OCR 이 찾은 글자 없음")
+        else:
+            for t in ocr.txts:
+                mark = "가림" if (args.all_text or _sensitive_text(str(t))) else "그대로"
+                print(f"  [{mark}] {t}")
+        masked, n = mask_image(img, mask_all_text=args.all_text)
+        stem = Path(path).stem
+        cv2.imencode(".jpg", masked)[1].tofile(str(out_dir / f"masked_{stem}.jpg"))
+        h = 480
+        def fit(x):
+            return cv2.resize(x, (max(1, round(x.shape[1] * h / x.shape[0])), h))
+        gap = np.full((h, 12, 3), 255, np.uint8)
+        cv2.imencode(".jpg", np.hstack([fit(img), gap, fit(masked)]))[1].tofile(str(out_dir / f"compare_{stem}.jpg"))
+        print(f"  → 가린 영역 {n}개 | 결과: {out_dir / f'masked_{stem}.jpg'} | 비교: {out_dir / f'compare_{stem}.jpg'}")
+
+
+if __name__ == "__main__":
+    _cli()
