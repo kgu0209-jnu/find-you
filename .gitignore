@@ -17,3 +17,6 @@ __pycache__/
 # 가상환경
 .venv/
 
+
+# 개인 사진 확인 결과 (로컬 전용, 올리지 않음)
+masking_check/
